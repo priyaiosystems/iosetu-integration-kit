@@ -49,25 +49,43 @@ resource "aws_ecs_task_definition" "iosetu_api" {
   execution_role_arn       = var.execution_role_arn
   task_role_arn            = var.task_role_arn
 
-  container_definitions = jsonencode([{
-    name      = "iosetu-api"
-    image     = var.image_uri
-    essential = true
-    portMappings = [{ containerPort = 8080, protocol = "tcp" }]
-    environment = [
-      { name = "IOSETU_MODE", value = "api" },
-      { name = "IOSETU_PORT", value = "8080" }
-    ]
-    secrets = [{ name = "IOSETU_LICENSE_KEY", valueFrom = var.license_secret_arn }]
-    logConfiguration = {
-      logDriver = "awslogs"
-      options = {
-        awslogs-group         = var.log_group_name
-        awslogs-region        = data.aws_region.current.name
-        awslogs-stream-prefix = "iosetu"
+  container_definitions = jsonencode([
+    {
+      name      = "iosetu-api"
+      image     = var.image_uri
+      essential = true
+      portMappings = [
+        {
+          containerPort = 8080
+          protocol      = "tcp"
+        },
+      ]
+      environment = [
+        {
+          name  = "IOSETU_MODE"
+          value = "api"
+        },
+        {
+          name  = "IOSETU_PORT"
+          value = "8080"
+        },
+      ]
+      secrets = [
+        {
+          name      = "IOSETU_LICENSE_KEY"
+          valueFrom = var.license_secret_arn
+        },
+      ]
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          awslogs-group         = var.log_group_name
+          awslogs-region        = data.aws_region.current.name
+          awslogs-stream-prefix = "iosetu"
+        }
       }
-    }
-  }])
+    },
+  ])
 }
 
 data "aws_region" "current" {}
