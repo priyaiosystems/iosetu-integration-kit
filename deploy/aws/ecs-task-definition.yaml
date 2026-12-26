@@ -1,0 +1,61 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Minimal IOSetu API ECS Fargate task definition; does not create an ECS service or network.
+Parameters:
+  ImageUri:
+    Type: String
+    Description: Accessible, published IOSetu container image URI; use a verified tag.
+  Cpu:
+    Type: String
+    Default: '2048'
+    AllowedValues: ['256', '512', '1024', '2048', '4096', '8192', '16384']
+  Memory:
+    Type: String
+    Default: '4096'
+    Description: MiB. Must be a valid Fargate CPU/memory combination.
+  ExecutionRoleArn:
+    Type: String
+    Description: Existing task execution role ARN with ECR pull, logs, and read access to LicenseSecretArn.
+  TaskRoleArn:
+    Type: String
+    Description: Existing application task role ARN; apply least privilege.
+  LicenseSecretArn:
+    Type: String
+    Description: Secrets Manager secret ARN whose SecretString is the IOSetu license key.
+  LogGroupName:
+    Type: String
+    Default: /ecs/iosetu
+Resources:
+  ApiTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: iosetu-api
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: !Ref Cpu
+      Memory: !Ref Memory
+      ExecutionRoleArn: !Ref ExecutionRoleArn
+      TaskRoleArn: !Ref TaskRoleArn
+      ContainerDefinitions:
+        - Name: iosetu-api
+          Image: !Ref ImageUri
+          Essential: true
+          PortMappings:
+            - ContainerPort: 8080
+              Protocol: tcp
+          Environment:
+            - Name: IOSETU_MODE
+              Value: api
+            - Name: IOSETU_PORT
+              Value: '8080'
+          Secrets:
+            - Name: IOSETU_LICENSE_KEY
+              ValueFrom: !Ref LicenseSecretArn
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroupName
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: iosetu
+Outputs:
+  TaskDefinitionArn:
+    Value: !Ref ApiTaskDefinition
