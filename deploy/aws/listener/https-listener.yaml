@@ -1,0 +1,32 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Add an HTTPS 443 listener to an existing ALB and forward to an existing IOSetu target group.
+Parameters:
+  LoadBalancerArn:
+    Type: String
+    Description: ARN of an existing Application Load Balancer.
+  TargetGroupArn:
+    Type: String
+    Description: ARN of an existing target group routing to IOSetu on port 8080.
+  CertificateArn:
+    Type: String
+    Description: ACM certificate ARN in the same AWS region as the load balancer.
+  SslPolicy:
+    Type: String
+    Default: ELBSecurityPolicy-TLS13-1-2-2021-06
+    Description: ALB TLS security policy approved for your organization.
+Resources:
+  IOSetuHttpsListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancerArn
+      Port: 443
+      Protocol: HTTPS
+      Certificates:
+        - CertificateArn: !Ref CertificateArn
+      SslPolicy: !Ref SslPolicy
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref TargetGroupArn
+Outputs:
+  HttpsListenerArn:
+    Value: !Ref IOSetuHttpsListener

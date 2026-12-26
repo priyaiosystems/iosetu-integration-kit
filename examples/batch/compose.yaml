@@ -1,0 +1,19 @@
+services:
+  iosetu-pipeline:
+    image: ${IOSETU_IMAGE:?set IOSETU_IMAGE to an accessible, published tag}
+    user: ${IOSETU_CONTAINER_UID:?set IOSETU_CONTAINER_UID}:${IOSETU_CONTAINER_GID:?set IOSETU_CONTAINER_GID}
+    restart: unless-stopped
+    environment:
+      IOSETU_MODE: pipeline
+      IOSETU_PORT: 9091
+      IOSETU_PIPELINE_SOURCE: /data/input
+      IOSETU_PIPELINE_DEST: /data/output
+      IOSETU_PIPELINE_ERROR: /data/error
+      IOSETU_LICENSE_FILE: /run/secrets/iosetu_license
+    volumes:
+      - ./input:/data/input
+      - ./output:/data/output
+      - ./error:/data/error
+      - ${IOSETU_LICENSE_PATH:?set IOSETU_LICENSE_PATH to a license file outside this checkout}:/run/secrets/iosetu_license:ro
+    ports:
+      - "127.0.0.1:9091:9091"
