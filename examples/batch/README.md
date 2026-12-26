@@ -36,6 +36,17 @@ JSON output uses a versioned envelope with the parsed hierarchy under `data` and
 
 There is no API request ID to poll and no `/status` operation for individual files. This flow is configuration-driven file pickup. Do not infer success from container health alone; inspect output and errors and apply your organization’s validation policy. Use the API examples when your application needs a synchronous per-file HTTP response and validation headers.
 
+## Health and metrics
+
+The Compose example binds the Pipeline health and Prometheus metrics server to `127.0.0.1:9091` on the host. Check health and scrape metrics with:
+
+```sh
+curl -fsS http://127.0.0.1:9091/health
+curl -fsS http://127.0.0.1:9091/metrics
+```
+
+Pipeline mode does not expose Swagger UI, OpenAPI documents, or per-file submit/status routes. Keep the metrics port reachable only by trusted monitoring clients when adapting this example for a shared host.
+
 Stop with `docker compose -f compose.yaml down`. Remove the external license file with `rm -f "$IOSETU_LICENSE_PATH"` when it is no longer needed. Keep it outside the checkout and out of backups that are not approved for license material. The read-only mount prevents the container from changing the host file; it does not hide the file from host or Docker administrators.
 
 For end-to-end verification from the root of a standalone integration-kit checkout, set `AL3_FILE` to a readable AL3 file and set `IOSETU_PIPELINE_ROOT` to the host directory containing this Compose example's `input/`, `output/`, and `error/` directories. The verifier accepts these names or the `in_1/`, `out/`, and `error/` layout used by some local harnesses. Follow the E2E target instructions in the repository root README.

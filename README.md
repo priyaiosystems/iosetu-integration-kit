@@ -10,6 +10,8 @@ This kit gives you runnable starting points for the IOSetu API, the file-driven 
 
 The API has `POST /v1/parse` for a file request. Pipeline mode is configured with source/destination locations; it has no per-file submit or status API. The AWS task templates define only an ECS task definition. Separate optional listener examples show how to add HTTPS to an existing ALB and target group.
 
+In API mode, the HTTP server also serves health, Prometheus metrics, and API documentation from the configured API port (8080 in these examples). Pipeline mode serves health and Prometheus metrics on its configured `IOSETU_PORT` (9091 in the batch example); it does not expose the API routes or Swagger UI. See the API endpoint reference below and the [batch monitoring endpoints](examples/batch/README.md#health-and-metrics).
+
 ## Compatibility and availability
 
 The examples target the container/API 1.1.0 interface. **Version 1.1.0 is upcoming.** Do not assume its image is published or accessible yet. Use an actually published image tag your account can pull, then pin that verified tag in production. Marketplace availability, registry access, licensed operations, and output formats depend on your purchase and deployment. This kit does not include an IOSetu product license.
@@ -61,6 +63,28 @@ The container is run as the current Linux host UID/GID so it can read the mode-6
 docker rm -f iosetu-api
 rm -f "$LICENSE_PATH"
 ```
+
+### Health, metrics, and API documentation
+
+With the API container running on port 8080, these endpoints are available:
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /health` | Health check used by container and deployment probes. |
+| `GET /metrics` | Prometheus exposition endpoint. |
+| `GET /swagger/index.html` | Interactive Swagger UI. |
+| `GET /v1/openapi.yaml` | Canonical OpenAPI 3 YAML specification. |
+| `GET /openapi.yaml` | Legacy compatibility URL; redirects to `/swagger/doc.json` (Swagger 2 JSON). |
+
+Examples:
+
+```sh
+curl -fsS http://localhost:8080/health
+curl -fsS http://localhost:8080/metrics
+curl -fsS http://localhost:8080/v1/openapi.yaml -o openapi.yaml
+```
+
+Open `http://localhost:8080/swagger/index.html` in a browser for the interactive API reference. In a deployed environment, use the service's HTTPS URL and make metrics access available only to the monitoring systems that need it.
 
 ### Run a direct API request
 
