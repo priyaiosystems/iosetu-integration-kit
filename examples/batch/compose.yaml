@@ -3,6 +3,7 @@ services:
     image: ${IOSETU_IMAGE:?set IOSETU_IMAGE to an accessible, published tag}
     user: ${IOSETU_CONTAINER_UID:?set IOSETU_CONTAINER_UID}:${IOSETU_CONTAINER_GID:?set IOSETU_CONTAINER_GID}
     restart: unless-stopped
+    stop_grace_period: ${IOSETU_CONTAINER_STOP_GRACE_PERIOD:-120s}
     environment:
       IOSETU_MODE: pipeline
       IOSETU_PORT: 9091
@@ -10,6 +11,20 @@ services:
       IOSETU_PIPELINE_DEST: /data/output
       IOSETU_PIPELINE_ERROR: /data/error
       IOSETU_LICENSE_FILE: /run/secrets/iosetu_license
+      # Unset values are omitted, leaving IOSetu's own defaults in effect.
+      IOSETU_WORKER_POOL_SIZE:
+      IOSETU_WORKER_TIMEOUT:
+      IOSETU_RETRY_ATTEMPTS:
+      IOSETU_RETRY_BACKOFF:
+      IOSETU_PIPELINE_MAX_FILE_SIZE:
+      IOSETU_PIPELINE_FILE_EXTENSIONS:
+      IOSETU_PIPELINE_VALIDATION_POLICY:
+      IOSETU_PIPELINE_ENABLE_VALIDATION_REPORT:
+      IOSETU_FILENAME_STRATEGY:
+      IOSETU_OUTPUT_FORMAT:
+      IOSETU_PIPELINE_SHUTDOWN_TIMEOUT:
+      IOSETU_PIPELINE_COMPLETION_MANIFEST:
+      IOSETU_PIPELINE_IDENTITY_NAMESPACE:
     volumes:
       - ./input:/data/input
       - ./output:/data/output

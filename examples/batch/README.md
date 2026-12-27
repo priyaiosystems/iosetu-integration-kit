@@ -36,6 +36,47 @@ JSON output uses a versioned envelope with the parsed hierarchy under `data` and
 
 There is no API request ID to poll and no `/status` operation for individual files. This flow is configuration-driven file pickup. Do not infer success from container health alone; inspect output and errors and apply your organization’s validation policy. Use the API examples when your application needs a synchronous per-file HTTP response and validation headers.
 
+## Configure processing and workers
+
+Compose passes through the optional variables below from your shell. When a variable is unset, IOSetu uses its own default. For example, set `export IOSETU_WORKER_POOL_SIZE=4` before starting Compose to process up to four files concurrently **inside this container**. The default is twice `runtime.NumCPU()`, the CPU count detected by the IOSetu process, which may differ from allocated ECS vCPUs. Set an explicit size for deterministic concurrency. Size CPU, memory, and the pool together for your workload; the parser buffers input, and an I/O-bound workload can benefit from more workers. The worker pool is distinct from the number of ECS task replicas in a service.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `IOSETU_WORKER_POOL_SIZE` | 2 × `runtime.NumCPU()` | Positive number of concurrent workers per container. |
+| `IOSETU_WORKER_TIMEOUT` | `5m` | Cooperative processing deadline; duration or seconds. |
+| `IOSETU_RETRY_ATTEMPTS` | `3` | Transient retries; `0` disables retries. |
+| `IOSETU_RETRY_BACKOFF` | `1s` | Base delay for exponential retry backoff. |
+| `IOSETU_PIPELINE_MAX_FILE_SIZE` | `104857600` | Maximum input size in bytes. |
+| `IOSETU_PIPELINE_FILE_EXTENSIONS` | `.al3` | Comma-separated input extensions. |
+| `IOSETU_PIPELINE_VALIDATION_POLICY` | `allow` | `allow` publishes readable invalid input; `quarantine` routes invalid input to error. |
+| `IOSETU_PIPELINE_ENABLE_VALIDATION_REPORT` | `false` | Write validation reports for successful files when the destination is local. |
+| `IOSETU_FILENAME_STRATEGY` | `checksum` | `checksum` reduces name collisions; `preserve` keeps the input name and can overwrite. |
+| `IOSETU_OUTPUT_FORMAT` | `json` | Comma-separated `json`, `ndjson`, `csv`, and `parquet`; the license must permit each format. |
+| `IOSETU_PIPELINE_SHUTDOWN_TIMEOUT` | `30s` | Time to drain work before cancellation; cooperative shutdown can take longer. |
+| `IOSETU_PIPELINE_COMPLETION_MANIFEST` | `false` | Enable the completion manifest protocol described below. |
+| `IOSETU_PIPELINE_IDENTITY_NAMESPACE` | unset | Stable unique pipeline name, required when completion manifests are enabled. |
+
+Restart the container after changing environment variables. The example binds health and metrics to port 9091; `IOSETU_PORT` configures the container port in other deployments. The Compose example fixes source, destination, and error to local mounts. To use another backend, adapt those settings and mounts, and use an IAM role for AWS credentials in production. `IOSETU_S3_ENDPOINT` is an optional endpoint override; leave it unset for AWS S3.
+
+Compose allows `IOSETU_CONTAINER_STOP_GRACE_PERIOD` to set the container stop grace period; it defaults to `120s`. Set the container or orchestrator grace period above `IOSETU_PIPELINE_SHUTDOWN_TIMEOUT` (default `30s`) plus time for worker cancellation. Cancellation is cooperative and can take longer than the drain timeout.
+
+## Storage and recovery
+
+The product supports these source and destination pairs. Local paths in ECS need persistent storage such as a suitable EFS mount; task-local storage is ephemeral. Configure `IOSETU_PIPELINE_SOURCE`, `IOSETU_PIPELINE_DEST`, and optionally `IOSETU_PIPELINE_ERROR` with local container paths or `s3://bucket/prefix` URIs as appropriate.
+
+| Source | Destination | Example source → destination |
+| --- | --- | --- |
+| Local/EFS | Local/EFS | `/data/input` → `/data/output` |
+| Local/EFS | S3 | `/data/input` → `s3://output-bucket/processed/` |
+| S3 | Local/EFS | `s3://input-bucket/incoming/` → `/data/output` |
+| S3 | S3 | `s3://input-bucket/incoming/` → `s3://output-bucket/processed/` |
+
+Local source and destination directories must not overlap, including via symlinks; symbolic-link inputs are rejected. Publish complete local inputs by atomic rename, and do not modify them during processing. The filesystem must support advisory locks, atomic hard links, and directory synchronization across hosts when shared. Restrict access to input, output, error, and temporary storage.
+
+For S3 sources, enable bucket versioning and use unique immutable keys for each input version; IOSetu requires a non-null version ID. The task role needs `s3:GetObject`, `s3:GetObjectVersion`, `s3:DeleteObject`, `s3:ListBucket`, and `s3:PutObject` for claim keys. An S3 destination needs `s3:PutObject`, `s3:GetObject`, and sufficient `s3:ListBucket` access; grant consumers read access to manifests and artifacts and any necessary KMS permissions. S3-compatible storage must support conditional creates and deletes and strongly consistent reads of manifest writes. Keep source and destination prefixes non-overlapping when they share a bucket. S3 input is staged as plaintext in private temporary storage: use encrypted, access-controlled storage and clean abandoned staging directories only after confirming no worker uses them.
+
+By default, Pipeline uses legacy direct output and recovery is at least once: publication or notifications can repeat. With `IOSETU_PIPELINE_COMPLETION_MANIFEST=true`, set a stable `IOSETU_PIPELINE_IDENTITY_NAMESPACE`; all workers in that pipeline must share the same namespace, source, destination, and configuration. Never reuse an input path or key for another version. Consumers discover committed manifests, read their listed artifacts, and durably deduplicate by job ID. For horizontal scaling, partition work into disjoint source prefixes; follow the manifest protocol and storage requirements for any workers sharing a pipeline. S3 claims do not expire: after a crash, stop all possible owners before following the product's manual claim recovery procedure. Consult the [Pipeline guide](https://priyaiosystems.com/iosetu/docs/pipeline_guide/) for full configuration, shutdown, manifest, and recovery procedures.
+
 ## Health and metrics
 
 The Compose example binds the Pipeline health and Prometheus metrics server to `127.0.0.1:9091` on the host. Check health and scrape metrics with:

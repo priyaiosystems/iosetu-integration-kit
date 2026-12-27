@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Minimal IOSetu API ECS Fargate task definition; does not create an ECS service or network.
+Description: IOSetu API or Pipeline ECS Fargate task definition; does not create a service or network.
 Parameters:
   ImageUri:
     Type: String
@@ -17,36 +17,229 @@ Parameters:
     Description: Existing task execution role ARN with ECR pull, logs, and read access to LicenseSecretArn.
   TaskRoleArn:
     Type: String
-    Description: Existing application task role ARN; apply least privilege.
+    Description: Existing application task role ARN; apply least privilege for the selected storage.
   LicenseSecretArn:
     Type: String
     Description: Secrets Manager secret ARN whose SecretString is the IOSetu license key.
   LogGroupName:
     Type: String
     Default: /ecs/iosetu
+  Mode:
+    Type: String
+    Default: api
+    AllowedValues: [api, pipeline]
+  Port:
+    Type: Number
+    Default: 8080
+    MinValue: 1
+    MaxValue: 65535
+    Description: API port, or Pipeline health and metrics port.
+  AllowOrigins:
+    Type: String
+    Default: '*'
+    Description: Comma-separated API CORS origin allowlist.
+  TlsCertPath:
+    Type: String
+    Default: ''
+    Description: Container path to the mounted TLS certificate file. Supply file contents through a secure mount, never as a template parameter.
+  TlsKeyPath:
+    Type: String
+    Default: ''
+    Description: Container path to the mounted TLS private key file. Supply file contents through a secure mount, never as a template parameter.
+  TelemetryEnabled:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Enable OpenTelemetry tracing.
+  OtlpEndpoint:
+    Type: String
+    Default: ''
+    Description: Optional OTLP endpoint; empty uses IOSetu's localhost:4318 default.
+  PipelineSource:
+    Type: String
+    Default: ''
+    Description: Required in pipeline mode; local mount path or s3 URI.
+  PipelineDest:
+    Type: String
+    Default: ''
+    Description: Required in pipeline mode; local mount path or s3 URI.
+  PipelineError:
+    Type: String
+    Default: ''
+    Description: Optional error location; empty uses the IOSetu default.
+  WorkerPoolSize:
+    Type: String
+    Default: ''
+    AllowedPattern: '^([1-9][0-9]*)?$'
+    Description: Positive per-task worker count; empty uses twice the Go runtime.NumCPU() detected by the process, which can differ from Fargate CPU allocation. Set explicitly to control concurrency.
+  WorkerTimeout:
+    Type: String
+    Default: '5m'
+  RetryAttempts:
+    Type: String
+    Default: '3'
+    AllowedPattern: '^[0-9]+$'
+    Description: Retry attempts; zero disables retries.
+  RetryBackoff:
+    Type: String
+    Default: '1s'
+  PipelineMaxFileSize:
+    Type: String
+    Default: '104857600'
+    AllowedPattern: '^[1-9][0-9]*$'
+    Description: Maximum input file size in bytes.
+  PipelineFileExtensions:
+    Type: String
+    Default: '.al3'
+    Description: Comma-separated input extensions.
+  PipelineValidationPolicy:
+    Type: String
+    Default: allow
+    AllowedValues: [allow, quarantine]
+  PipelineEnableValidationReport:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Validation reports are written only for local destinations.
+  FilenameStrategy:
+    Type: String
+    Default: checksum
+    AllowedValues: [checksum, preserve]
+  OutputFormat:
+    Type: String
+    Default: json
+    Description: Comma-separated json, ndjson, csv, and parquet formats permitted by the license.
+  PipelineShutdownTimeout:
+    Type: String
+    Default: '30s'
+  ContainerStopTimeout:
+    Type: Number
+    Default: 120
+    MinValue: 2
+    MaxValue: 120
+    Description: ECS container stop timeout in seconds; allow time for Pipeline shutdown.
+  PipelineCompletionManifest:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+  PipelineIdentityNamespace:
+    Type: String
+    Default: ''
+    Description: Stable identity namespace required when completion manifests are enabled.
+  S3Endpoint:
+    Type: String
+    Default: ''
+    Description: Optional S3 endpoint override; empty selects AWS S3.
+  EfsFileSystemId:
+    Type: String
+    Default: ''
+    Description: Optional existing EFS filesystem for persistent local Pipeline paths or mounted TLS files.
+  EfsAccessPointId:
+    Type: String
+    Default: ''
+    Description: EFS access point ID; required with EfsFileSystemId. The task role needs EFS client permissions.
+  EfsMountPath:
+    Type: String
+    Default: /data
+    Description: Container path for the optional EFS mount.
+Rules:
+  PipelineLocationsRequired:
+    RuleCondition: !Equals [!Ref Mode, pipeline]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref PipelineSource, '']]
+        AssertDescription: PipelineSource is required in pipeline mode.
+      - Assert: !Not [!Equals [!Ref PipelineDest, '']]
+        AssertDescription: PipelineDest is required in pipeline mode.
+  ManifestIdentityRequired:
+    RuleCondition: !And [!Equals [!Ref Mode, pipeline], !Equals [!Ref PipelineCompletionManifest, 'true']]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref PipelineIdentityNamespace, '']]
+        AssertDescription: PipelineIdentityNamespace is required for completion manifests.
+  EfsSettingsPaired:
+    Assertions:
+      - Assert: !Or
+          - !And [!Equals [!Ref EfsFileSystemId, ''], !Equals [!Ref EfsAccessPointId, '']]
+          - !And [!Not [!Equals [!Ref EfsFileSystemId, '']], !Not [!Equals [!Ref EfsAccessPointId, '']]]
+        AssertDescription: Supply both EfsFileSystemId and EfsAccessPointId, or neither.
+  TlsPathsPaired:
+    Assertions:
+      - Assert: !Or
+          - !And [!Equals [!Ref TlsCertPath, ''], !Equals [!Ref TlsKeyPath, '']]
+          - !And [!Not [!Equals [!Ref TlsCertPath, '']], !Not [!Equals [!Ref TlsKeyPath, '']]]
+        AssertDescription: Supply both TlsCertPath and TlsKeyPath, or neither.
+Conditions:
+  IsPipeline: !Equals [!Ref Mode, pipeline]
+  HasWorkerPoolSize: !And [!Condition IsPipeline, !Not [!Equals [!Ref WorkerPoolSize, '']]]
+  HasPipelineError: !And [!Condition IsPipeline, !Not [!Equals [!Ref PipelineError, '']]]
+  HasIdentityNamespace: !And [!Condition IsPipeline, !Not [!Equals [!Ref PipelineIdentityNamespace, '']]]
+  HasS3Endpoint: !And [!Condition IsPipeline, !Not [!Equals [!Ref S3Endpoint, '']]]
+  HasEfs: !Not [!Equals [!Ref EfsFileSystemId, '']]
+  HasTls: !Not [!Equals [!Ref TlsCertPath, '']]
+  HasOtlpEndpoint: !Not [!Equals [!Ref OtlpEndpoint, '']]
 Resources:
   ApiTaskDefinition:
     Type: AWS::ECS::TaskDefinition
     Properties:
-      Family: iosetu-api
+      Family: !If [IsPipeline, iosetu-pipeline, iosetu-api]
       RequiresCompatibilities: [FARGATE]
       NetworkMode: awsvpc
       Cpu: !Ref Cpu
       Memory: !Ref Memory
       ExecutionRoleArn: !Ref ExecutionRoleArn
       TaskRoleArn: !Ref TaskRoleArn
+      Volumes: !If
+        - HasEfs
+        - - Name: pipeline-data
+            EFSVolumeConfiguration:
+              FilesystemId: !Ref EfsFileSystemId
+              TransitEncryption: ENABLED
+              AuthorizationConfig:
+                AccessPointId: !Ref EfsAccessPointId
+                IAM: ENABLED
+        - !Ref AWS::NoValue
       ContainerDefinitions:
-        - Name: iosetu-api
+        - Name: !If [IsPipeline, iosetu-pipeline, iosetu-api]
           Image: !Ref ImageUri
           Essential: true
+          StopTimeout: !Ref ContainerStopTimeout
           PortMappings:
-            - ContainerPort: 8080
+            - ContainerPort: !Ref Port
               Protocol: tcp
+          MountPoints: !If
+            - HasEfs
+            - - SourceVolume: pipeline-data
+                ContainerPath: !Ref EfsMountPath
+                ReadOnly: false
+            - !Ref AWS::NoValue
           Environment:
             - Name: IOSETU_MODE
-              Value: api
+              Value: !Ref Mode
             - Name: IOSETU_PORT
-              Value: '8080'
+              Value: !Ref Port
+            - Name: IOSETU_ALLOW_ORIGINS
+              Value: !Ref AllowOrigins
+            - Name: IOSETU_TELEMETRY_ENABLED
+              Value: !Ref TelemetryEnabled
+            - !If [HasTls, {Name: IOSETU_TLS_CERT, Value: !Ref TlsCertPath}, !Ref 'AWS::NoValue']
+            - !If [HasTls, {Name: IOSETU_TLS_KEY, Value: !Ref TlsKeyPath}, !Ref 'AWS::NoValue']
+            - !If [HasOtlpEndpoint, {Name: OTEL_EXPORTER_OTLP_ENDPOINT, Value: !Ref OtlpEndpoint}, !Ref 'AWS::NoValue']
+            - !If [IsPipeline, {Name: IOSETU_PIPELINE_SOURCE, Value: !Ref PipelineSource}, !Ref 'AWS::NoValue']
+            - !If [IsPipeline, {Name: IOSETU_PIPELINE_DEST, Value: !Ref PipelineDest}, !Ref 'AWS::NoValue']
+            - !If [HasPipelineError, {Name: IOSETU_PIPELINE_ERROR, Value: !Ref PipelineError}, !Ref 'AWS::NoValue']
+            - !If [HasWorkerPoolSize, {Name: IOSETU_WORKER_POOL_SIZE, Value: !Ref WorkerPoolSize}, !Ref 'AWS::NoValue']
+            - !If [IsPipeline, {Name: IOSETU_WORKER_TIMEOUT, Value: !Ref WorkerTimeout}, !Ref 'AWS::NoValue']
+            - !If [IsPipeline, {Name: IOSETU_RETRY_ATTEMPTS, Value: !Ref RetryAttempts}, !Ref 'AWS::NoValue']
+            - !If [IsPipeline, {Name: IOSETU_RETRY_BACKOFF, Value: !Ref RetryBackoff}, !Ref 'AWS::NoValue']
+            - !If [IsPipeline, {Name: IOSETU_PIPELINE_MAX_FILE_SIZE, Value: !Ref PipelineMaxFileSize}, !Ref 'AWS::NoValue']
+            - !If [IsPipeline, {Name: IOSETU_PIPELINE_FILE_EXTENSIONS, Value: !Ref PipelineFileExtensions}, !Ref 'AWS::NoValue']
+            - !If [IsPipeline, {Name: IOSETU_PIPELINE_VALIDATION_POLICY, Value: !Ref PipelineValidationPolicy}, !Ref 'AWS::NoValue']
+            - !If [IsPipeline, {Name: IOSETU_PIPELINE_ENABLE_VALIDATION_REPORT, Value: !Ref PipelineEnableValidationReport}, !Ref 'AWS::NoValue']
+            - !If [IsPipeline, {Name: IOSETU_FILENAME_STRATEGY, Value: !Ref FilenameStrategy}, !Ref 'AWS::NoValue']
+            - !If [IsPipeline, {Name: IOSETU_OUTPUT_FORMAT, Value: !Ref OutputFormat}, !Ref 'AWS::NoValue']
+            - !If [IsPipeline, {Name: IOSETU_PIPELINE_SHUTDOWN_TIMEOUT, Value: !Ref PipelineShutdownTimeout}, !Ref 'AWS::NoValue']
+            - !If [IsPipeline, {Name: IOSETU_PIPELINE_COMPLETION_MANIFEST, Value: !Ref PipelineCompletionManifest}, !Ref 'AWS::NoValue']
+            - !If [HasIdentityNamespace, {Name: IOSETU_PIPELINE_IDENTITY_NAMESPACE, Value: !Ref PipelineIdentityNamespace}, !Ref 'AWS::NoValue']
+            - !If [HasS3Endpoint, {Name: IOSETU_S3_ENDPOINT, Value: !Ref S3Endpoint}, !Ref 'AWS::NoValue']
           Secrets:
             - Name: IOSETU_LICENSE_KEY
               ValueFrom: !Ref LicenseSecretArn
