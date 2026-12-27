@@ -1,0 +1,10 @@
+{
+  "policies": [
+    {
+      "code": "5BIS",
+      "dataElements": {},
+      "children": []
+    }
+  ],
+  "requireEnvelope": false
+}

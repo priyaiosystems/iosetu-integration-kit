@@ -1,4 +1,4 @@
-# IOSetu Integration Kit (starter)
+# IOSetu Integration Kit
 
 This kit gives you runnable starting points for the IOSetu API, the file-driven Pipeline, and an AWS ECS task definition. Start with the path that matches how your application sends work:
 
@@ -8,13 +8,25 @@ This kit gives you runnable starting points for the IOSetu API, the file-driven 
 | File-driven batch | IOSetu should watch configured folders and process files continuously | [Batch steps](#2-file-driven-batch) |
 | AWS | You want a task definition to incorporate into an existing ECS deployment | [CloudFormation](#3-aws-cloudformation) or [Terraform](#4-aws-terraform) |
 
-The API has `POST /v1/parse` for a file request. Pipeline mode is configured with source/destination locations; it has no per-file submit or status API. The AWS task templates define only an ECS task definition. Separate optional listener examples show how to add HTTPS to an existing ALB and target group.
+The API supports `POST /v1/parse`, `POST /v1/validate`, and `POST /v1/generate`. Pipeline mode is configured with source/destination locations; it has no per-file submit or status API. The AWS task templates define only an ECS task definition. Separate optional listener examples show how to add HTTPS to an existing ALB and target group.
 
 In API mode, the HTTP server also serves health, Prometheus metrics, and API documentation from the configured API port (8080 in these examples). Pipeline mode serves health and Prometheus metrics on its configured `IOSETU_PORT` (9091 in the batch example); it does not expose the API routes or Swagger UI. See the API endpoint reference below and the [batch monitoring endpoints](examples/batch/README.md#health-and-metrics).
 
 ## Compatibility and availability
 
 The examples target the container/API 1.1.0 interface. **Version 1.1.0 is upcoming.** Do not assume its image is published or accessible yet. Use an actually published image tag your account can pull, then pin that verified tag in production. Marketplace availability, registry access, licensed operations, and output formats depend on your purchase and deployment. This kit does not include an IOSetu product license.
+
+## Feature and entitlement overview
+
+| Capability | Interface | Minimum plan |
+| --- | --- | --- |
+| Parse AL3 to JSON, validate AL3 | API `/v1/parse`, `/v1/validate` | Starter |
+| Parse to NDJSON, CSV, or Parquet | API `/v1/parse` with the corresponding `Accept` header | Pro |
+| Generate AL3 from JSON | API `/v1/generate` | Pro |
+| File-driven processing | Pipeline mode | Pro |
+| Health, metrics, and interactive API documentation | `/health`, `/metrics`, `/swagger/index.html`, `/v1/openapi.yaml` | Check your deployment |
+
+Entitlements are checked from the signed license and its permitted formats on each protected request. The [API examples](examples/api/README.md) cover each operation and output format. See the official [API guide](https://priyaiosystems.com/iosetu/docs/api_guide/), and [documentation home](https://priyaiosystems.com/iosetu/docs/) for deployment, telemetry, output schemas, and version-specific capabilities. The running service's `/v1/openapi.yaml` is the canonical contract for that deployment.
 
 ## License and secret handling
 
@@ -102,7 +114,7 @@ Check `X-IOSetu-Validation-Status`, `X-IOSetu-Error-Count`, and `X-IOSetu-Warnin
 
 ### Run a language client
 
-All clients read `IOSETU_URL` and `AL3_FILE`, send raw bytes to `/v1/parse`, require HTTP 200 and all three validation headers, and write a `.json` output only when validation is true. Error responses are not copied to output. Counts vary by input. Source and expected behavior are detailed in [`examples/api/README.md`](examples/api/README.md).
+All clients default to parsing `AL3_FILE` as JSON, require HTTP 200 and all three validation headers, and publish output only when validation is true. They also support validation, generation, and all parse formats through environment variables; see the [API examples](examples/api/README.md) for commands, response handling, and format limits. Error responses are not copied to parse output.
 
 Python 3, standard library only:
 
@@ -235,7 +247,8 @@ Expected: Terraform registers an ECS task definition and prints its ARN. No endp
 - **HTTP 503:** inspect service health and sanitized logs for license verification or grace-period failure; verify the task can read the configured secret and follow your renewal process.
 - **HTTP 200 but validation is false:** parsing succeeded, but data validation failed. Use `/v1/validate` for details and apply your acceptance policy.
 - **Validation headers missing:** treat validation as unknown. Check gateways/proxies for stripped headers and verify the server version.
-- **HTTP 413:** `/v1/parse` accepts AL3 input up to 10 MiB, with up to 64 KiB extra multipart overhead. Check the API contract for the deployed version.
+- **HTTP 413:** parse and validate accept AL3 input up to 10 MiB, with up to 64 KiB extra multipart overhead; generate accepts JSON up to 10 MiB. Check the API contract for the deployed version.
+- **HTTP 422 on generate:** the request was processed but generated output failed validation. Inspect the saved response and correct the request.
 - **Batch does not process a file:** check the configured source/destination mounts, file extension, permissions, and logs. Pipeline has no submit/status endpoint.
 - **CloudFormation/Terraform creates a task definition but no endpoint:** this is expected. These starter templates do not create or configure an ECS service, load balancer, VPC, or security groups.
 - **AWS task fails to fetch license:** check execution-role access to the secret and KMS key, secret ARN/region, and pre-existing log group.
